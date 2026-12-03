@@ -6,10 +6,15 @@
  * { "message": "Despacha el manifiesto 17505 al ministerio" }
  * o
  * { "action": "despachar", "numeroManifiesto": 17505 }
+ *
+ * Read-only actions via the official Integrations API (no Safite login needed):
+ * { "action": "listar_api" }                         -> last 15 days, compact list
+ * { "action": "consultar_api", "numeroManifiesto": N } -> summary of one manifest
  */
 
 import { SafiteToolDispatcher } from '../src/agentTools.js';
 import { requireAdmin } from '../src/auth/guards.js';
+import { listManifests, resumenDesdeIntegraciones } from '../src/safite/integrationsApi.js';
 
 export const config = {
   maxDuration: 60,
@@ -23,6 +28,29 @@ export default async function handler(req, res) {
   if (!requireAdmin(req, res)) return;
 
   const { message, action, numeroManifiesto } = req.body || {};
+
+  // Read-only actions that do NOT need a Safite session
+  try {
+    if (action === 'listar_api') {
+      const items = await listManifests();
+      const data = items.slice(0, 30).map((m) => ({
+        manifestNumber: m.manifestNumber,
+        id: m.id,
+        placa: m.vehiclePlate,
+        fecha: m.issueDate,
+        estado: m.status,
+        radicadoRndc: m.rndcAuthorization || null,
+      }));
+      return res.status(200).json({ success: true, total: items.length, mostrando: data.length, data });
+    }
+    if (action === 'consultar_api') {
+      const data = await resumenDesdeIntegraciones(numeroManifiesto);
+      return res.status(200).json({ success: true, data });
+    }
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({ error: error.message });
+  }
+
   const dispatcher = new SafiteToolDispatcher();
 
   try {
