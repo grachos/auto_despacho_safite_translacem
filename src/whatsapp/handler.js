@@ -4,6 +4,7 @@
  */
 
 import { findUserByWhatsAppPhone, linkWhatsAppUser, getClientForUser, logDispatch } from '../store/userStore.js';
+import { isIntegrationsConfigured, resumenDesdeIntegraciones } from '../safite/integrationsApi.js';
 import { DispatchOrchestrator } from '../orchestrator.js';
 
 export async function sendWhatsAppMessage(phone, text) {
@@ -74,9 +75,14 @@ export async function handleWhatsAppMessage(message) {
     );
   }
 
-  const client = await getClientForUser(user);
-  const orchestrator = new DispatchOrchestrator(client);
-  const resumen = await orchestrator.obtenerResumenViaje(numManifiesto);
+  let resumen;
+  try {
+    const client = await getClientForUser(user);
+    resumen = await new DispatchOrchestrator(client).obtenerResumenViaje(numManifiesto);
+  } catch (sessionErr) {
+    if (!isIntegrationsConfigured()) throw sessionErr;
+    resumen = await resumenDesdeIntegraciones(numManifiesto);
+  }
 
   const respuesta =
     `📋 *MANIFIESTO #${resumen.numeroManifiesto}*\n` +

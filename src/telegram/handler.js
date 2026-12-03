@@ -6,6 +6,7 @@
  */
 
 import { TelegramBotClient } from './api.js';
+import { isIntegrationsConfigured, resumenDesdeIntegraciones } from '../safite/integrationsApi.js';
 import { DispatchOrchestrator } from '../orchestrator.js';
 import {
   findUserByTelegramChatId,
@@ -241,9 +242,17 @@ export async function handleTelegramUpdate(update) {
     await bot.sendChatAction(chatId, 'typing');
 
     try {
-      const userClient = await getClientForUser(user);
-      const orchestrator = new DispatchOrchestrator(userClient);
-      const resumen = await orchestrator.obtenerResumenViaje(numManifiesto);
+      let resumen;
+      let soloLectura = false;
+      try {
+        const userClient = await getClientForUser(user);
+        resumen = await new DispatchOrchestrator(userClient).obtenerResumenViaje(numManifiesto);
+      } catch (sessionErr) {
+        if (!isIntegrationsConfigured()) throw sessionErr;
+        console.warn(`[Telegram] Sesión Safite no disponible (${sessionErr.message}); usando API de integraciones.`);
+        resumen = await resumenDesdeIntegraciones(numManifiesto);
+        soloLectura = true;
+      }
 
       const remesasPendientes = resumen.remesas.filter((r) => !r.autorizadaRndc).length;
       const estadoRndc = resumen.manifiestoAutorizadoRndc
@@ -257,7 +266,9 @@ export async function handleTelegramUpdate(update) {
         `• *Placa*: \`${resumen.placa || 'N/A'}\`\n` +
         `• *Conductor*: ${resumen.conductor || 'N/A'}\n` +
         `• *Ruta*: ${resumen.origen || 'N/A'} ➡️ ${resumen.destino || 'N/A'}\n` +
-        `• *Remesas*: ${resumen.totalRemesas} (${remesasPendientes} pendientes de firma)\n` +
+        (soloLectura
+          ? `• *Remesas*: ${resumen.totalRemesas ?? 'N/D'}\n`
+          : `• *Remesas*: ${resumen.totalRemesas} (${remesasPendientes} pendientes de firma)\n`) +
         `• *Estado RNDC*: ${estadoRndc}\n` +
         `• *Despachador*: ${user.nombre}\n` +
         `━━━━━━━━━━━━━━━━━━━━━\n`;
@@ -266,6 +277,13 @@ export async function handleTelegramUpdate(update) {
         return bot.sendMessage(
           chatId,
           `${cuerpoMensaje}\n_Este manifiesto ya está legalizado ante el RNDC. No requiere nuevo despacho._`
+        );
+      }
+
+      if (soloLectura) {
+        return bot.sendMessage(
+          chatId,
+          `${cuerpoMensaje}\n⚠️ _Tu sesión de Safite está vencida: puedo consultar, pero para despachar debes renovarla (entra a Safite desde tu navegador)._`
         );
       }
 
