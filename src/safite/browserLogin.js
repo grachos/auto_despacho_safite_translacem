@@ -1,6 +1,6 @@
 /**
- * Headless Safite login (Playwright). Works on Vercel (serverless Chromium)
- * and locally (regular Playwright Chromium).
+ * Headless Safite login (Playwright). LOCAL ONLY: Safite's reCAPTCHA blocks
+ * datacenter IPs (Vercel, GitHub Actions), so this runs from a residential network.
  * Needed because Safite protects /login/authenticate with reCAPTCHA.
  */
 
@@ -12,15 +12,6 @@ const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 export async function launchBrowser() {
-  const serverless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
-  if (serverless) {
-    const { default: sparticuz } = await import('@sparticuz/chromium');
-    return chromium.launch({
-      args: [...sparticuz.args, '--disable-blink-features=AutomationControlled'],
-      executablePath: await sparticuz.executablePath(),
-      headless: true,
-    });
-  }
   const args = ['--disable-blink-features=AutomationControlled', '--no-sandbox'];
   try {
     return await chromium.launch({ headless: true, args, channel: 'chrome' });
