@@ -1,5 +1,5 @@
 /**
- * Local CLI: renews Safite tokens using the same logic as /api/cron/renew-tokens.
+ * Local CLI: renews Safite tokens with Playwright (must run from a residential network).
  * Usage: node scripts/safite-auto-login.js [--all] [--user <id>]
  *   (default: only users whose token expires in < 6h)
  */
