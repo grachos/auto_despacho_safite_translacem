@@ -4,6 +4,7 @@
  */
 
 import { SafiteSistransClient } from './safiteClient.js';
+import { radicadoOficial } from './safite/integrationsApi.js';
 
 export class DispatchOrchestrator {
   constructor(client = null) {
@@ -63,6 +64,20 @@ export class DispatchOrchestrator {
   async despacharViajeAutonomo(numeroManifiesto, { omitirTercero = 'N', omitirVehiculo = 'N' } = {}) {
     // 1. Diagnóstico previo
     const resumen = await this.obtenerResumenViaje(numeroManifiesto);
+
+    // 1b. Doble verificación con la API oficial de integraciones (evita radicar dos veces)
+    if (!resumen.manifiestoAutorizadoRndc) {
+      const oficial = await radicadoOficial(numeroManifiesto);
+      if (oficial.radicado) {
+        return {
+          exito: true,
+          mensaje: `El manifiesto #${numeroManifiesto} YA tiene radicado RNDC según la API de Safite.`,
+          radicadoManifiestoRndc: oficial.radicado,
+          radicadoManifiesto: oficial.radicado,
+          detalle: resumen,
+        };
+      }
+    }
 
     if (resumen.manifiestoAutorizadoRndc) {
       return {
