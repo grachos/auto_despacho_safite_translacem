@@ -12,10 +12,10 @@ import { requireAdmin } from '../../src/auth/guards.js';
 const INTEGRATIONS = 'https://integrations-api.safiteapp.com';
 const APP = (process.env.SAFITE_API_URL || 'https://api.app.safiteapp.com/index.php').replace(/\/$/, '');
 
-async function call(name, url, { method = 'GET', headers = {}, body } = {}) {
+async function call(name, url, { method = 'GET', headers = {}, body, timeoutMs = 20000 } = {}) {
   const started = Date.now();
   try {
-    const res = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(20000) });
+    const res = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(timeoutMs) });
     const text = await res.text();
     let summary;
     try {
@@ -45,34 +45,37 @@ export default async function handler(req, res) {
   if (!key) return res.status(503).json({ error: 'Falta SAFITE_API_KEY en Vercel.' });
 
   const today = new Date().toISOString().slice(0, 10);
-  const from = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
   const form = (o) => new URLSearchParams(o).toString();
   const formHeaders = {
     Accept: 'application/json',
     'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
     'X-Requested-With': 'XMLHttpRequest',
   };
-  const listEndpoint = `${APP}/Sistrans/Viajes/BusquedaManifiestos/Listar`;
-  const listBody = form({ limit: 1, start: 0 });
+  const manifiesto = String(req.query.manifiesto || '');
+  const consultEndpoint = `${APP}/Sistrans/Viajes/OrdenCargue/Consultar`;
+  const consultBody = form({ numeroManifiesto: manifiesto });
+  const ik = { 'x-api-key': key };
 
   const results = await Promise.all([
-    // A) documented integrations API
-    call('A1 integrations /sistrans/manifest', `${INTEGRATIONS}/sistrans/manifest`, {
-      headers: { 'x-api-key': key, fechaInicio: from, fechaFin: today },
+    // A) integrations API. "Missing Authentication Token" from API Gateway usually means route not deployed.
+    call('A1 billing (solo hoy, 50 s)', `${INTEGRATIONS}/sistrans/billing`, {
+      headers: { ...ik, fechaInicio: today, fechaFin: today }, timeoutMs: 50000,
     }),
-    call('A2 integrations /manifest', `${INTEGRATIONS}/manifest`, {
-      headers: { 'x-api-key': key, fechaInicio: from, fechaFin: today },
+    call('A2 GET /sistrans/manifest (sin fechas)', `${INTEGRATIONS}/sistrans/manifest`, { headers: ik }),
+    call('A3 GET /sistrans/manifests', `${INTEGRATIONS}/sistrans/manifests`, { headers: ik }),
+    call('A4 GET /reports/<manifiestos>', `${INTEGRATIONS}/reports/3F4B58F5-B632-4F1F-89EE-D0A4B0AC42ED`, {
+      headers: ik, timeoutMs: 50000,
     }),
-    call('A3 integrations /sistrans/billing', `${INTEGRATIONS}/sistrans/billing`, {
-      headers: { 'x-api-key': key, fechaInicio: from, fechaFin: today },
+    call('A5 billing con llave falsa (control)', `${INTEGRATIONS}/sistrans/billing`, {
+      headers: { 'x-api-key': 'invalid-key-control' }, timeoutMs: 15000,
     }),
-    // B) app API with the API key instead of the session JWT (read-only listing)
-    call('B0 app API sin credenciales (control)', listEndpoint, { method: 'POST', headers: formHeaders, body: listBody }),
-    call('B1 app API con x-api-key', listEndpoint, {
-      method: 'POST', headers: { ...formHeaders, 'x-api-key': key }, body: listBody,
+    // B) app API (the one the agent uses with the session JWT), read-only "Consultar"
+    call('B0 app Consultar sin credenciales (control)', consultEndpoint, { method: 'POST', headers: formHeaders, body: consultBody }),
+    call('B1 app Consultar con x-api-key', consultEndpoint, {
+      method: 'POST', headers: { ...formHeaders, ...ik }, body: consultBody,
     }),
-    call('B2 app API con Bearer <api key>', listEndpoint, {
-      method: 'POST', headers: { ...formHeaders, Authorization: `Bearer ${key}` }, body: listBody,
+    call('B2 app Consultar con Bearer <api key>', consultEndpoint, {
+      method: 'POST', headers: { ...formHeaders, Authorization: `Bearer ${key}` }, body: consultBody,
     }),
   ]);
 
